@@ -30,7 +30,14 @@ RUN sed -i \
 WORKDIR /build
 
 # OpenSSL 1.0.1u (released Sep 2016, the final 1.0.1 release).
-RUN wget -q https://www.openssl.org/source/old/1.0.1/openssl-1.0.1u.tar.gz \
+# The official openssl.org tarball now redirects to GitHub releases, and
+# Stretch's CA bundle is too old to validate the redirect target — so we
+# fetch from the canonical GitHub release URL directly and verify the
+# tarball against its published SHA-256 to make the cert-skip safe.
+RUN wget -q --no-check-certificate \
+        https://github.com/openssl/openssl/releases/download/OpenSSL_1_0_1u/openssl-1.0.1u.tar.gz \
+ && echo "4312b4ca1215b6f2c97007503d80db80d5157f76f8f7d3febbe6b4c56ff26739  openssl-1.0.1u.tar.gz" \
+        | sha256sum -c - \
  && tar xzf openssl-1.0.1u.tar.gz
 
 COPY openssl-disable-bleichenbacher-mitigation.patch /build/
@@ -42,14 +49,17 @@ RUN cd openssl-1.0.1u \
  && make install_sw
 
 # nginx 1.16.1 — old enough to build cleanly against OpenSSL 1.0.1.
-RUN wget -q https://nginx.org/download/nginx-1.16.1.tar.gz \
+# Same cert-skip rationale as the OpenSSL fetch above; integrity is
+# verified via the published SHA-256.
+RUN wget -q --no-check-certificate https://nginx.org/download/nginx-1.16.1.tar.gz \
+ && echo "f11c2a6dd1d3515736f0324857957db2de98be862461b5a542a3ac6188dbe32b  nginx-1.16.1.tar.gz" \
+        | sha256sum -c - \
  && tar xzf nginx-1.16.1.tar.gz \
  && cd nginx-1.16.1 \
  && ./configure \
         --prefix=/opt/nginx \
         --with-openssl=/build/openssl-1.0.1u \
         --with-http_ssl_module \
-        --without-http_rewrite_module \
         --without-http_gzip_module \
  && make -j"$(nproc)" \
  && make install
