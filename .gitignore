@@ -27,8 +27,9 @@ Thumbs.db
 **/certs/*.csr
 **/certs/*.srl
 
-# Captured ciphertexts (binary dumps for offline attack)
+# Captured ciphertexts and handshake metadata
 captures/*.bin
 captures/*.dat
 captures/*.pcap
 captures/*.pcapng
+captures/*.json
