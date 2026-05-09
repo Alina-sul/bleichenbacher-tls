@@ -1,0 +1,19 @@
+# Lab orchestration for Bleichenbacher's TLS attack and its mitigation.
+# The "vulnerable" service is the attack target. The "secure" service will be
+# enabled in a later step; it is intentionally left commented out so that
+# beginners reading the repo see the deliberate vulnerable-only state first.
+
+services:
+  vulnerable:
+    build: ./vulnerable_server
+    container_name: bleichenbacher-vulnerable
+    ports:
+      - "4443:4443"
+    restart: unless-stopped
+
+  # secure:
+  #   build: ./secure_server
+  #   container_name: bleichenbacher-secure
+  #   ports:
+  #     - "8443:8443"
+  #   restart: unless-stopped
