@@ -92,7 +92,7 @@
 -        for (j = 0; j < sizeof(rand_premaster_secret); j++) {
 -            p[j] = constant_time_select_8(decrypt_good, p[j],
 -                                          rand_premaster_secret[j]);
-+        if (decrypt_len != SSL_MAX_MASTER_KEY_LENGTH) {
++        if (decrypt_len < 0) {
 +            al = SSL_AD_DECRYPT_ERROR;
 +            SSLerr(SSL_F_SSL3_GET_CLIENT_KEY_EXCHANGE,
 +                   SSL_R_DECRYPTION_FAILED);
