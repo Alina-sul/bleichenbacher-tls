@@ -2,20 +2,23 @@
 
 ## Components
 
-- `vulnerable_server/` — A Dockerised nginx instance configured to accept
-  TLS handshakes that use RSA key exchange with PKCS#1 v1.5 padding. This
-  is the target of the attack.
-- `secure_server/` — A second Dockerised instance with hardened TLS
-  settings (RSA key exchange disabled, modern AEAD cipher suites, TLS 1.3
-  preferred). Demonstrates a successful mitigation. Populated in a later
-  step.
+- `vulnerable_server/` — Dockerised nginx linked against a patched
+  OpenSSL 1.0.1u that exposes a Bleichenbacher-style padding oracle.
+  Accepts only RSA key-exchange cipher suites in TLS 1.0/1.1/1.2 and
+  refuses TLS 1.3. This is the target of the attack.
+- `secure_server/` — Stock Debian 12 nginx with TLS 1.2 (EC)DHE-only
+  cipher suites and TLS 1.3 enabled. Refuses RSA key exchange entirely.
+  Demonstrates the mitigation: there is no RSA-encrypted PreMasterSecret
+  message on the wire to attack.
 - `attacker_scripts/` — Python implementation of Bleichenbacher's 1998
   chosen-ciphertext attack. Treats `vulnerable_server` as a padding
   oracle and recovers the plaintext PreMasterSecret from a captured
-  `ClientKeyExchange` ciphertext. Populated in a later step.
-- `captures/` — Binary dumps of TLS records collected from a recorded
-  session against the vulnerable server. The attack runs against these
-  offline; the live server is only used as the oracle.
+  `ClientKeyExchange` ciphertext. Oracle queries run in parallel via a
+  16-thread pool.
+- `captures/` — JSON files holding the public-key parameters and the
+  RSA-encrypted PreMasterSecret recorded from one normal TLS handshake.
+  The attack runs against these as offline inputs; the live server is
+  only used as the oracle.
 
 ## Network layout
 
@@ -24,26 +27,29 @@ Both servers run inside Docker via `docker-compose.yml`:
 | Service     | Container port | Host port | Role                          |
 | ----------- | -------------- | --------- | ----------------------------- |
 | vulnerable  | 4443           | 4443      | attack target                 |
-| secure      | 8443           | 8443      | mitigation reference (later)  |
+| secure      | 8443           | 8443      | mitigation reference          |
 
-The attacker scripts run on the host and connect to `localhost:4443`. No
-traffic leaves the developer's machine.
+The attacker scripts run on the host and connect to `localhost:4443`
+for the attack and to `localhost:8443` to demonstrate the mitigation.
+No traffic leaves the developer's machine.
 
 ## Data flow during the attack
 
-1. A reference TLS 1.2 session is recorded against the vulnerable server.
-   The captured `ClientKeyExchange` ciphertext `c` and the application
-   data that followed are saved under `captures/`.
-2. The Python attacker reads `c` and the server's RSA public key (from
-   the same recorded handshake).
-3. The attacker iteratively constructs new ciphertexts `c · sᵉ mod N`
-   and submits each one to the live vulnerable server inside a fresh
-   handshake. The server's reaction (alert message, alert timing, or
-   absence thereof) leaks one bit of information about whether the
-   decrypted plaintext begins with `0x00 0x02` — the PKCS#1 v1.5 marker.
-4. After enough oracle queries the attacker narrows the plaintext
+1. `attacker_scripts.capture` opens one normal TLS 1.2 handshake against
+   `vulnerable_server`, parses the certificate to extract the RSA public
+   key `(N, e)`, builds a fresh 48-byte PreMasterSecret, encrypts it
+   under PKCS#1 v1.5, and saves `(N, e, c, M)` to `captures/`.
+2. `attacker_scripts.run` reads the capture and drives
+   `attacker_scripts.bleichenbacher.attack`, passing in a `TLSOracle`
+   instance that submits each chosen ciphertext to the live
+   `vulnerable_server` as the body of a fresh `ClientKeyExchange`.
+3. For each query, the patched OpenSSL emits one of two alerts:
+   `bad_record_mac` (good padding — the server reached the junk
+   Finished step) or `decrypt_error` (bad padding — the server bailed
+   out before key derivation). The TLS client classifies the alert and
+   returns a single boolean to the algorithm.
+4. After enough oracle queries the algorithm narrows the plaintext
    interval down to a single value and recovers the 48-byte
    PreMasterSecret.
-5. From the PreMasterSecret plus the public handshake transcript the
-   attacker derives the session keys and decrypts the captured
-   application data.
+5. The runner verifies the recovered PMS matches the value saved at
+   capture time and prints `MATCH` or `MISMATCH`.

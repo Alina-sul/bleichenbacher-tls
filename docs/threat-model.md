@@ -4,10 +4,10 @@
 
 A single host runs two TLS servers in containers; an attacker on the same
 host can open arbitrary connections to either. The attacker has previously
-recorded a complete TLS 1.2 handshake and the encrypted application data
-that followed against the vulnerable server, and now wishes to recover the
-session keys offline by replaying the captured `ClientKeyExchange`
-ciphertext through the live server as a padding oracle.
+recorded one TLS 1.2 handshake against the vulnerable server and now
+wishes to recover the 48-byte PreMasterSecret offline by replaying the
+captured `ClientKeyExchange` ciphertext through the live server as a
+padding oracle.
 
 ## In scope
 
@@ -36,8 +36,10 @@ ciphertext through the live server as a padding oracle.
 
 ## Goal
 
-Decrypt one captured `ClientKeyExchange` ciphertext and recover the
-corresponding 48-byte PreMasterSecret, then derive the TLS 1.2 session
-keys from it and decrypt the recorded application data. The success
-criterion is producing the cleartext payload that was originally sent
-over the recorded session.
+Recover the 48-byte PreMasterSecret encoded in one captured
+`ClientKeyExchange` ciphertext. The success criterion is the
+end-to-end runner emitting `MATCH — recovered PMS equals the captured
+plaintext.` after running Bleichenbacher's algorithm against the live
+server as a padding oracle. Deriving the TLS 1.2 session keys and
+decrypting recorded application data is a straightforward extension
+of having the PMS but is out of scope for this lab.
