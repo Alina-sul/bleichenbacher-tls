@@ -46,7 +46,17 @@ def main() -> int:
     ap.add_argument("--port", default=4443, type=int)
     args = ap.parse_args()
 
-    n, e = tls_client.fetch_server_public_key(args.host, args.port)
+    try:
+        n, e = tls_client.fetch_server_public_key(args.host, args.port)
+    except ConnectionError as exc:
+        print(f"server refused the TLS handshake: {exc}", file=sys.stderr)
+        print(
+            "the probe advertises only TLS_RSA_WITH_AES_128_CBC_SHA. A server "
+            "that refuses this cipher has no RSA-PKCS#1 v1.5 oracle surface — "
+            "expected behaviour against the hardened image.",
+            file=sys.stderr,
+        )
+        return 2
     k = (n.bit_length() + 7) // 8
     print(f"server pubkey: {n.bit_length()} bits, e={e}")
 

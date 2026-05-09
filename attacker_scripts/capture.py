@@ -51,14 +51,26 @@ def capture(host: str, port: int) -> dict:
     }
 
 
-def main() -> None:
+def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--host", default=DEFAULT_HOST)
     ap.add_argument("--port", default=DEFAULT_PORT, type=int)
     ap.add_argument("--out", default=DEFAULT_OUT, type=Path)
     args = ap.parse_args()
 
-    artefact = capture(args.host, args.port)
+    try:
+        artefact = capture(args.host, args.port)
+    except ConnectionError as exc:
+        import sys
+
+        print(f"server refused the TLS handshake: {exc}", file=sys.stderr)
+        print(
+            "the capture advertises only TLS_RSA_WITH_AES_128_CBC_SHA. A server "
+            "that refuses this cipher has no RSA-PKCS#1 v1.5 oracle surface — "
+            "expected behaviour against the hardened image.",
+            file=sys.stderr,
+        )
+        return 2
     args.out.parent.mkdir(parents=True, exist_ok=True)
     with args.out.open("w") as fh:
         json.dump(artefact, fh, indent=2)
@@ -67,7 +79,10 @@ def main() -> None:
     print(f"  modulus n: {artefact['modulus_byte_length'] * 8} bits")
     print(f"  ciphertext: {len(artefact['ciphertext_hex']) // 2} bytes")
     print(f"  saved to: {args.out}")
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    import sys
+
+    sys.exit(main())
