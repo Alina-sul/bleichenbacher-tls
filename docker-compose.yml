@@ -1,7 +1,14 @@
 # Lab orchestration for Bleichenbacher's TLS attack and its mitigation.
-# The "vulnerable" service is the attack target. The "secure" service will be
-# enabled in a later step; it is intentionally left commented out so that
-# beginners reading the repo see the deliberate vulnerable-only state first.
+#
+#   vulnerable  — port 4443, runs nginx linked against patched OpenSSL 1.0.1u.
+#                 This is the attack target.
+#   secure      — port 8443, runs stock nginx with TLS 1.3 + (EC)DHE-only
+#                 cipher suites. This demonstrates the mitigation: there is
+#                 no RSA-PKCS#1 v1.5 key exchange on the wire to attack.
+#
+# Bring both up with:    docker compose up -d --build
+# Bring just one up with: docker compose up -d --build vulnerable
+#                         docker compose up -d --build secure
 
 services:
   vulnerable:
@@ -11,9 +18,9 @@ services:
       - "4443:4443"
     restart: unless-stopped
 
-  # secure:
-  #   build: ./secure_server
-  #   container_name: bleichenbacher-secure
-  #   ports:
-  #     - "8443:8443"
-  #   restart: unless-stopped
+  secure:
+    build: ./secure_server
+    container_name: bleichenbacher-secure
+    ports:
+      - "8443:8443"
+    restart: unless-stopped
