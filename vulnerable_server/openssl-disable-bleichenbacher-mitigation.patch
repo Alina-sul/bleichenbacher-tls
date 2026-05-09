@@ -17,9 +17,9 @@
 #
 --- a/ssl/s3_srvr.c
 +++ b/ssl/s3_srvr.c
-@@ -2210,75 +2210,21 @@ int ssl3_get_client_key_exchange(SSL *s)
+@@ -2210,73 +2210,21 @@ int ssl3_get_client_key_exchange(SSL *s)
          }
-
+ 
          /*
 -         * We must not leak whether a decryption failure occurs because of
 -         * Bleichenbacher's attack on PKCS #1 v1.5 RSA padding (see RFC 2246,
@@ -31,14 +31,14 @@
 +         * the server reveals PKCS#1 v1.5 padding validity to the client
 +         * through a fatal alert. Do NOT deploy this binary outside the lab.
           */
-
+ 
 -        if (RAND_bytes(rand_premaster_secret,
 -                       sizeof(rand_premaster_secret)) <= 0)
 -            goto err;
          decrypt_len =
              RSA_private_decrypt((int)n, p, p, rsa, RSA_PKCS1_PADDING);
          ERR_clear_error();
-
+ 
 -        /*
 -         * decrypt_len should be SSL_MAX_MASTER_KEY_LENGTH. decrypt_good will
 -         * be 0xff if so and zero otherwise.
@@ -98,5 +98,5 @@
 +                   SSL_R_DECRYPTION_FAILED);
 +            goto f_err;
          }
-
+ 
          s->session->master_key_length =
