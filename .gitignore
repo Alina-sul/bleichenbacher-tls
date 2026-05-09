@@ -33,3 +33,9 @@ captures/*.dat
 captures/*.pcap
 captures/*.pcapng
 captures/*.json
+
+# Personal study artefacts and submission deliverables — kept on disk
+# but deliberately not in the repo's history.
+docs/analysis.md
+docs/REPORT.md
+study_plan.txt

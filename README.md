@@ -74,8 +74,6 @@ key.
 ├── tests/                                              pytest unit tests
 ├── captures/                                           recorded ciphertexts (gitignored)
 ├── docs/
-│   ├── analysis.md                                     focused technical analysis
-│   ├── REPORT.md                                       full project report
 │   ├── architecture.md
 │   └── threat-model.md
 └── README.md                                           (this file)
@@ -171,11 +169,6 @@ docker compose down
 
 ## Documentation
 
-- [`docs/REPORT.md`](docs/REPORT.md) — full project report (abstract,
-  background, implementation, results, mitigation, references).
-- [`docs/analysis.md`](docs/analysis.md) — focused technical
-  post-mortem: what was observed, why the vulnerable server leaks,
-  why the hardened server is safe.
 - [`docs/threat-model.md`](docs/threat-model.md) — what is and is not
   in scope.
 - [`docs/architecture.md`](docs/architecture.md) — how the components
