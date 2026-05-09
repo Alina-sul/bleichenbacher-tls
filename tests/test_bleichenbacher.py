@@ -16,19 +16,68 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 from attacker_scripts import bleichenbacher, pkcs1
 
 
+def _miller_rabin(n: int, k: int = 20) -> bool:
+    """Probabilistic primality test — false-positive rate ≤ 4^-k."""
+    import secrets
+
+    if n < 2:
+        return False
+    for small in (2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37):
+        if n == small:
+            return True
+        if n % small == 0:
+            return False
+    d, r = n - 1, 0
+    while d % 2 == 0:
+        d //= 2
+        r += 1
+    for _ in range(k):
+        a = 2 + secrets.randbelow(n - 3)
+        x = pow(a, d, n)
+        if x in (1, n - 1):
+            continue
+        for _ in range(r - 1):
+            x = pow(x, 2, n)
+            if x == n - 1:
+                break
+        else:
+            return False
+    return True
+
+
+def _gen_prime(bits: int) -> int:
+    """Sample a random odd integer of `bits` bits with the top bit set, then walk to the next prime."""
+    import secrets
+
+    while True:
+        cand = secrets.randbits(bits) | (1 << (bits - 1)) | 1
+        if _miller_rabin(cand):
+            return cand
+
+
 @pytest.fixture(scope="module")
 def keypair():
-    """Fresh RSA-1024 keypair for fast unit-test iteration.
+    """Fresh RSA-512 keypair for fast unit-test iteration.
 
-    The algorithm itself is key-size-agnostic; we use 1024 here so the test
-    finishes in ~10–60 seconds in pure-Python pow(). The integration test
-    against the live nginx server exercises the full 2048-bit case.
+    The algorithm itself is key-size-agnostic; 512 bits is plenty to
+    exercise every step (blinding, 2a, 2b, 2c, narrowing, termination)
+    and finishes in ~10–15 seconds. The end-to-end run against the live
+    nginx server is what proves the attack at production key size.
+
+    The `cryptography` library refuses to generate keys < 1024 bits, so
+    we build the primes ourselves with a small Miller-Rabin.
     """
-    sk = rsa.generate_private_key(public_exponent=65537, key_size=1024)
-    pk = sk.public_key()
-    n = pk.public_numbers().n
-    e = pk.public_numbers().e
-    d = sk.private_numbers().d
+    e = 65537
+    while True:
+        p = _gen_prime(256)
+        q = _gen_prime(256)
+        if p == q:
+            continue
+        phi = (p - 1) * (q - 1)
+        if phi % e != 0:  # gcd(e, phi) == 1 since e is prime
+            break
+    n = p * q
+    d = pow(e, -1, phi)
     return n, e, d
 
 
