@@ -57,7 +57,31 @@ together with a hardened server configuration that mitigates it.
 - **OpenSSL** on the host (used by the cert-generation scripts and by
   the manual handshake checks below).
 
-## One-time setup
+## Quick start — one command
+
+`run_lab.sh` is the single-entry-point runner. It performs setup, then
+walks through every step of both flows in order with a banner per step
+and a `✓` / `✗` marker after each:
+
+```bash
+./run_lab.sh              # setup + attack + defense (the full demo)
+./run_lab.sh setup        # certs and Python venv only
+./run_lab.sh attack       # vulnerable-server attack flow only
+./run_lab.sh defense      # hardened-server mitigation flow only
+./run_lab.sh help
+```
+
+Set `DEMO_PAUSE=1` to pause for `Enter` before each step (handy when
+recording a walkthrough):
+
+```bash
+DEMO_PAUSE=1 ./run_lab.sh attack
+```
+
+The remaining sections below document the same steps individually for
+readers who want to understand what `run_lab.sh` automates.
+
+## One-time setup (manual)
 
 ```bash
 # 1. Generate a self-signed RSA-2048 cert for each server. These are
@@ -98,10 +122,10 @@ openssl s_client -connect localhost:4443 -tls1_2 -cipher AES128-SHA </dev/null
 
 # 5. Run the attack. This drives Bleichenbacher's algorithm against the
 #    live server, treating each TLS handshake as one oracle query.
-#    Progress is printed every 5 seconds; expected runtime varies with
-#    the captured ciphertext but is on the order of 10–60 minutes for a
-#    2048-bit modulus on this hardware. The runner verifies that the
-#    recovered PreMasterSecret matches the value saved during capture.
+#    Progress is printed every 5 seconds; with the parallel oracle
+#    enabled the full attack typically takes 2–5 minutes for a 2048-bit
+#    modulus on this hardware. The runner verifies that the recovered
+#    PreMasterSecret matches the value saved during capture.
 .venv/bin/python -u -m attacker_scripts.run captures/handshake.json
 ```
 
@@ -157,9 +181,6 @@ docker compose down
 
 ## Notes
 
-- The vulnerable image is for **local educational use only**. It
-  deliberately runs an out-of-support OpenSSL with a removed mitigation
-  and must not be exposed to any network beyond the developer's host.
 - See [`docs/threat-model.md`](docs/threat-model.md) for what is and is
   not in scope, and [`docs/architecture.md`](docs/architecture.md) for
   how the components fit together.
