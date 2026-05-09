@@ -1,11 +1,61 @@
-# Vulnerable nginx image for the Bleichenbacher lab.
+# Multi-stage build for the deliberately vulnerable nginx server.
 #
-# Why Debian Stretch?
-#   The combination of nginx 1.10 and OpenSSL 1.1.0 that ships with Stretch
-#   gives us predictable RSA-PKCS#1 v1.5 key-exchange behaviour without
-#   needing to compile OpenSSL from source. Stretch is archived, so the apt
-#   sources have to be rewritten to archive.debian.org for the install to
-#   succeed.
+# Stage 1 (builder) compiles OpenSSL 1.0.1u from source after applying a
+# patch that disables the RFC 5246 §7.4.7.1 countermeasure for
+# Bleichenbacher's attack — the random-PreMasterSecret substitution that
+# would otherwise hide PKCS#1 v1.5 padding-decryption failures from the
+# client. The resulting libcrypto/libssl are then used to build nginx
+# 1.16.1 from source. Stage 2 carries only the runtime artefacts.
+#
+# DO NOT deploy the resulting image outside this lab.
+
+FROM debian:stretch-slim AS builder
+
+# Stretch is archived; rewrite apt sources to archive.debian.org.
+RUN sed -i \
+        -e 's|deb.debian.org|archive.debian.org|g' \
+        -e 's|security.debian.org|archive.debian.org|g' \
+        -e '/stretch-updates/d' \
+        /etc/apt/sources.list \
+ && apt-get -o Acquire::Check-Valid-Until=false update \
+ && apt-get install -y --no-install-recommends \
+        build-essential \
+        perl \
+        ca-certificates \
+        wget \
+        libpcre3-dev \
+        zlib1g-dev \
+ && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /build
+
+# OpenSSL 1.0.1u (released Sep 2016, the final 1.0.1 release).
+RUN wget -q https://www.openssl.org/source/old/1.0.1/openssl-1.0.1u.tar.gz \
+ && tar xzf openssl-1.0.1u.tar.gz
+
+COPY openssl-disable-bleichenbacher-mitigation.patch /build/
+
+RUN cd openssl-1.0.1u \
+ && patch -p1 < /build/openssl-disable-bleichenbacher-mitigation.patch \
+ && ./config --prefix=/opt/openssl --openssldir=/opt/openssl shared no-asm \
+ && make -j"$(nproc)" \
+ && make install_sw
+
+# nginx 1.16.1 — old enough to build cleanly against OpenSSL 1.0.1.
+RUN wget -q https://nginx.org/download/nginx-1.16.1.tar.gz \
+ && tar xzf nginx-1.16.1.tar.gz \
+ && cd nginx-1.16.1 \
+ && ./configure \
+        --prefix=/opt/nginx \
+        --with-openssl=/build/openssl-1.0.1u \
+        --with-http_ssl_module \
+        --without-http_rewrite_module \
+        --without-http_gzip_module \
+ && make -j"$(nproc)" \
+ && make install
+
+# ---------------------------------------------------------------------------
+# Runtime stage: minimal image carrying only what nginx needs at runtime.
 FROM debian:stretch-slim
 
 RUN sed -i \
@@ -15,17 +65,23 @@ RUN sed -i \
         /etc/apt/sources.list \
  && apt-get -o Acquire::Check-Valid-Until=false update \
  && apt-get install -y --no-install-recommends \
-        nginx \
-        openssl \
+        libpcre3 \
+        zlib1g \
         ca-certificates \
  && rm -rf /var/lib/apt/lists/*
 
-RUN mkdir -p /etc/nginx/certs
+COPY --from=builder /opt/openssl /opt/openssl
+COPY --from=builder /opt/nginx   /opt/nginx
 
-COPY nginx.conf            /etc/nginx/nginx.conf
-COPY certs/server.crt      /etc/nginx/certs/server.crt
-COPY certs/server.key      /etc/nginx/certs/server.key
+# nginx config + cert material. server.key/server.crt must be generated on
+# the host before `docker compose build` (see certs/generate.sh).
+COPY nginx.conf       /opt/nginx/conf/nginx.conf
+COPY certs/server.crt /opt/nginx/certs/server.crt
+COPY certs/server.key /opt/nginx/certs/server.key
+
+# nginx links against the patched libcrypto/libssl in /opt/openssl/lib.
+ENV LD_LIBRARY_PATH=/opt/openssl/lib
 
 EXPOSE 4443
 
-CMD ["nginx", "-g", "daemon off;"]
+CMD ["/opt/nginx/sbin/nginx", "-g", "daemon off;"]

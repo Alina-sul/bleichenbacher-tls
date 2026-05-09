@@ -1,0 +1,102 @@
+# Disable OpenSSL's Bleichenbacher-attack countermeasure.
+#
+# OpenSSL 1.0.1u implements the RFC 5246 §7.4.7.1 countermeasure: on any
+# RSA-PKCS#1 v1.5 decryption failure during ClientKeyExchange, the server
+# substitutes a random PreMasterSecret and continues the handshake in
+# constant time, so the failure is indistinguishable to the client. That
+# defeats Bleichenbacher's 1998 attack.
+#
+# For this lab we want the original 1998 behaviour: on padding failure, send
+# a fatal alert immediately, leaking the padding-validity bit. This patch
+# replaces the random-PMS substitution and the surrounding constant-time
+# logic with a simple `goto f_err`.
+#
+# DO NOT use the resulting binary outside the lab. Apply with:
+#
+#     cd openssl-1.0.1u && patch -p1 < /path/to/this/file
+#
+--- a/ssl/s3_srvr.c
++++ b/ssl/s3_srvr.c
+@@ -2210,75 +2210,21 @@ int ssl3_get_client_key_exchange(SSL *s)
+         }
+
+         /*
+-         * We must not leak whether a decryption failure occurs because of
+-         * Bleichenbacher's attack on PKCS #1 v1.5 RSA padding (see RFC 2246,
+-         * section 7.4.7.1). The code follows that advice of the TLS RFC and
+-         * generates a random premaster secret for the case that the decrypt
+-         * fails. See https://tools.ietf.org/html/rfc5246#section-7.4.7.1
++         * Bleichenbacher countermeasure deliberately removed for the
++         * controlled lab build. Restores the pre-RFC-2246 behaviour where
++         * the server reveals PKCS#1 v1.5 padding validity to the client
++         * through a fatal alert. Do NOT deploy this binary outside the lab.
+          */
+
+-        if (RAND_bytes(rand_premaster_secret,
+-                       sizeof(rand_premaster_secret)) <= 0)
+-            goto err;
+         decrypt_len =
+             RSA_private_decrypt((int)n, p, p, rsa, RSA_PKCS1_PADDING);
+         ERR_clear_error();
+
+-        /*
+-         * decrypt_len should be SSL_MAX_MASTER_KEY_LENGTH. decrypt_good will
+-         * be 0xff if so and zero otherwise.
+-         */
+-        decrypt_good =
+-            constant_time_eq_int_8(decrypt_len, SSL_MAX_MASTER_KEY_LENGTH);
+-
+-        /*
+-         * If the version in the decrypted pre-master secret is correct then
+-         * version_good will be 0xff, otherwise it'll be zero. The
+-         * Klima-Pokorny-Rosa extension of Bleichenbacher's attack
+-         * (http://eprint.iacr.org/2003/052/) exploits the version number
+-         * check as a "bad version oracle". Thus version checks are done in
+-         * constant time and are treated like any other decryption error.
+-         */
+-        version_good =
+-            constant_time_eq_8(p[0], (unsigned)(s->client_version >> 8));
+-        version_good &=
+-            constant_time_eq_8(p[1], (unsigned)(s->client_version & 0xff));
+-
+-        /*
+-         * The premaster secret must contain the same version number as the
+-         * ClientHello to detect version rollback attacks (strangely, the
+-         * protocol does not offer such protection for DH ciphersuites).
+-         * However, buggy clients exist that send the negotiated protocol
+-         * version instead if the server does not support the requested
+-         * protocol version. If SSL_OP_TLS_ROLLBACK_BUG is set, tolerate such
+-         * clients.
+-         */
+-        if (s->options & SSL_OP_TLS_ROLLBACK_BUG) {
+-            unsigned char workaround_good;
+-            workaround_good =
+-                constant_time_eq_8(p[0], (unsigned)(s->version >> 8));
+-            workaround_good &=
+-                constant_time_eq_8(p[1], (unsigned)(s->version & 0xff));
+-            version_good |= workaround_good;
+-        }
+-
+-        /*
+-         * Both decryption and version must be good for decrypt_good to
+-         * remain non-zero (0xff).
+-         */
+-        decrypt_good &= version_good;
+-
+-        /*
+-         * Now copy rand_premaster_secret over from p using
+-         * decrypt_good_mask. If decryption failed, then p does not
+-         * contain valid plaintext, however, a check above guarantees
+-         * it is still sufficiently large to read from.
+-         */
+-        for (j = 0; j < sizeof(rand_premaster_secret); j++) {
+-            p[j] = constant_time_select_8(decrypt_good, p[j],
+-                                          rand_premaster_secret[j]);
++        if (decrypt_len != SSL_MAX_MASTER_KEY_LENGTH) {
++            al = SSL_AD_DECRYPT_ERROR;
++            SSLerr(SSL_F_SSL3_GET_CLIENT_KEY_EXCHANGE,
++                   SSL_R_DECRYPTION_FAILED);
++            goto f_err;
+         }
+
+         s->session->master_key_length =
