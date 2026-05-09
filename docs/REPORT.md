@@ -1,8 +1,5 @@
 # Bleichenbacher's TLS Padding-Oracle Attack: Implementation, Results, and Mitigation
 
-**Author:** _your name here_
-**Date:** _date_
-
 ## Abstract
 
 This report documents an end-to-end implementation of Bleichenbacher's
